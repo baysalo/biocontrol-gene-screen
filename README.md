@@ -1,4 +1,4 @@
-# biocontrol-gene-screen
+# biocontrol-gene-screener
 This repository contains the R code and processed data used to analyze the biological agent potential of any prokaryotic genome 
 # Stress & Biocontrol Gene Screen for Bacterial Genomes
 
@@ -137,5 +137,5 @@ The ORF step took about 6 s on a 6.6 Mb bacterial genome (Prokka's test genome, 
 ├── stress_biocontrol_pipeline_fixed.R   # main script
 └── README.md
 ```
-
+to cite: biocontrol-gene-screener Baysal Ö. 2026. 
 
