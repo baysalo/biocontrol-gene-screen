@@ -87,9 +87,40 @@ orf_records <- lapply(seq_along(genome), function(i) {
 # ORFs carry no function names, so they cannot be keyword-classified directly.
 # Save them as protein FASTA for an annotator (eggNOG-mapper, Bakta, InterProScan),
 # then classify that tool's output with section 4.
+
+# InterProScan accepts only IUPAC amino-acid letters: no '*', '-', '.' or '_' in
+# sequences. Anything else (e.g. from ambiguous bases) becomes X.
+clean_protein <- function(x) {
+  x <- toupper(x)
+  x <- gsub("\\*+$", "", x)                         # trailing stop, if any
+  gsub("[^ACDEFGHIKLMNPQRSTVWYBZXUO]", "X", x)
+}
+# Keep IDs short and plain: letters, digits, '.', '_' and '-' only.
+clean_id <- function(x) gsub("[^A-Za-z0-9._-]", "_", x)
+
+orf_records <- orf_records %>%
+  mutate(orf_id = clean_id(orf_id), protein_seq = clean_protein(protein_seq))
+stopifnot(!anyDuplicated(orf_records$orf_id))
+
 write_csv(orf_records, "candidate_orfs.csv")
-writeXStringSet(AAStringSet(setNames(orf_records$protein_seq, orf_records$orf_id)),
-                "candidate_orfs.faa")
+
+orf_proteins <- AAStringSet(setNames(orf_records$protein_seq, orf_records$orf_id))
+writeXStringSet(orf_proteins, "candidate_orfs.faa", width = 60)  # all ORFs, for local tools
+
+# The InterPro website takes at most 100 sequences per search, so the ORFs are
+# also written as numbered batch files that can be uploaded one at a time.
+write_fasta_batches <- function(seqs, dir = "interpro_batches", batch_size = 100) {
+  dir.create(dir, showWarnings = FALSE)
+  unlink(file.path(dir, "batch_*.faa"))             # remove batches from an earlier run
+  groups <- split(seq_along(seqs), ceiling(seq_along(seqs) / batch_size))
+  width  <- nchar(length(groups))
+  for (k in seq_along(groups)) {
+    writeXStringSet(seqs[groups[[k]]],
+                    file.path(dir, sprintf("batch_%0*d.faa", width, k)), width = 60)
+  }
+  message(length(seqs), " ORFs written to ", length(groups), " files in ", dir, "/")
+}
+write_fasta_batches(orf_proteins)
 
 # --- 3. DEFINE KEYWORD / MOTIF PATTERNS FOR STRESS & BIOCONTROL ---
 # Short gene symbols get word boundaries (\b) so that, e.g., "mer[A-Z]" no longer
