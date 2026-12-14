@@ -1,12 +1,19 @@
 # Stress & Biocontrol Gene Screen for Bacterial Genomes
 
-An R pipeline that finds candidate open reading frames (ORFs) in a bacterial genome and sorts annotated genes into three groups:
+An R tool that finds candidate open reading frames (ORFs) in a bacterial genome and sorts annotated genes into three groups:
 
 - **Abiotic stress tolerance**: cold and heat shock, osmotic and oxidative stress, heavy metals, desiccation
 - **Biotic stress / defence**: efflux pumps, antibiotic resistance, toxin–antitoxin systems, CRISPR-Cas, the stringent response
 - **Biocontrol potential**: siderophores, lytic enzymes, lipopeptides, NRPS/PKS, antifungal metabolites (phenazine, DAPG, pyrrolnitrin), ACC deaminase, auxin, volatiles, HCN, bacteriocins
 
 It is meant as a quick first screen of plant-associated or biocontrol bacteria (e.g. *Bacillus*, *Pseudomonas*) before closer manual or experimental work.
+
+You can use it in two ways:
+
+- **Point-and-click app** (`app.R`): upload files and click buttons in your web browser. No coding needed.
+- **Command-line script** (`stress_biocontrol_pipeline.R`): for scripted or batch runs.
+
+Both use the same code (`pipeline_functions.R`) and give the same results.
 
 ---
 
@@ -19,140 +26,179 @@ genome.fasta ──► ORF scan (6 frames, ATG→stop, ≥60 aa) ──► candi
                                                      Bakta, Prokka or InterProScan
                                                                   │
 annotation table ──► keyword / gene-symbol matching ──► stress_and_biocontrol_candidates.csv
+                                                         + plots
 ```
 
 1. **ORF extraction.** Each contig is translated once per reading frame on both strands, using NCBI genetic code 11. Each stretch between two stop codons is reported from its first ATG, giving one ORF per stop codon. Reverse-strand ORFs are given in coordinates on the original contig.
 2. **Classification.** For each gene, the gene symbol, product description, GO terms and KEGG pathways are searched for keywords and gene-symbol patterns. Each gene is assigned to one of seven groups (for example `Abiotic Stress` or `Biotic + Biocontrol`). Genes that match no group are dropped.
 
-> The ORFs carry no function names, so they cannot be classified directly. They have to be annotated first (step 2 in the diagram).
+> The ORFs carry no function names, so they cannot be classified directly. They have to be annotated first, outside this tool.
 
 ---
 
-## Requirements
+## Installation
 
-- R ≥ 4.1
-- Packages: [Biostrings](https://bioconductor.org/packages/Biostrings/) (Bioconductor), dplyr, stringr, readr, ggplot2
+1. Install [R](https://cran.r-project.org/) (version 4.1 or later). [RStudio](https://posit.co/download/rstudio-desktop/) is optional but makes starting the app easier.
+2. Download this repository (green **Code** button → **Download ZIP**) and unzip it.
+3. In R, install the packages once:
 
 ```r
-install.packages(c("BiocManager", "dplyr", "stringr", "readr", "ggplot2"))
+install.packages(c("BiocManager", "dplyr", "stringr", "readr", "ggplot2",
+                   "shiny", "bslib", "DT", "zip"))
 BiocManager::install("Biostrings")
 ```
 
-Tested with R 4.3.3, Biostrings 2.70.2, dplyr 1.1.4 (≥ 1.0 needed for `any_of()` in `rename()`), stringr 1.5.1, readr 2.1.5, ggplot2 3.4.4.
+Tested with R 4.3.3, Biostrings 2.70.2, dplyr 1.1.4, stringr 1.5.1, readr 2.1.5, ggplot2 3.4.4, shiny 1.8.0, bslib 0.6.1, DT 0.31, zip 2.3.1. `shiny`, `bslib`, `DT` and `zip` are only needed for the app.
 
 ---
 
-## Usage
+## Option A: point-and-click app
 
-### 1. Extract ORFs
+### Start the app
 
-Put your assembly in the working directory as `bacterial_genome.fasta`, or edit `fasta_file` at the top of the script. Then run:
+- **RStudio:** open `app.R` and click **Run App** at the top of the editor.
+- **R console:** set the working directory to the repository folder and run:
 
-```bash
-Rscript stress_biocontrol_pipeline_fixed.R
+```r
+setwd("path/to/the/repository")
+shiny::runApp()
 ```
 
-Outputs:
+- **Terminal:**
 
-| File | Contents |
+```bash
+cd path/to/the/repository
+Rscript -e "shiny::runApp(launch.browser = TRUE)"
+```
+
+The app opens in your web browser. It runs on your own computer; your files are not uploaded anywhere. Stop it by closing the R session or pressing Esc (Ctrl+C in a terminal).
+
+### Step 1: Find ORFs
+
+1. Click **Browse…** and choose your genome FASTA file (`.fasta`, `.fa`, `.fna`).
+2. Optionally change the minimum ORF length (default 60 amino acids) and the number of sequences per InterPro batch file (default 100).
+3. Click **Find ORFs**.
+
+The app shows the number of contigs and ORFs, the ORF length plot and a searchable ORF table. Download buttons:
+
+| Button | File |
+|---|---|
+| ORF table (CSV) | `candidate_orfs.csv` |
+| Protein FASTA (all ORFs) | `candidate_orfs.faa`, for eggNOG-mapper or local InterProScan |
+| InterPro batches (ZIP) | `batch_001.faa`, `batch_002.faa`, … for the InterPro website |
+| Plot (PNG / PDF) | `orf_length_distribution` |
+
+### Annotate (outside the app)
+
+Run the protein FASTA through eggNOG-mapper, Prokka or InterProScan; see [Annotating the ORFs](#annotating-the-orfs).
+
+### Step 2: Classify genes
+
+1. Open the **2. Classify genes** tab.
+2. Click **Browse…** and choose the annotation table.
+3. Leave **Table format** on *Detect automatically*, or choose eggNOG-mapper, Prokka or your own table.
+4. Click **Classify genes**.
+
+The app shows how many genes matched each category, two plots and a searchable table of candidate genes. Download buttons:
+
+| Button | File |
+|---|---|
+| Candidate genes (CSV) | `stress_and_biocontrol_candidates.csv` |
+| All plots (ZIP) | PNG (300 dpi) and PDF of each plot |
+
+The **Help** link at the top right of the app repeats these steps.
+
+---
+
+## Option B: command-line script
+
+Edit the settings at the top of `stress_biocontrol_pipeline.R`:
+
+```r
+fasta_file      <- "bacterial_genome.fasta"   # genome assembly
+min_aa          <- 60                         # minimum ORF length (amino acids)
+annotation_file <- NULL                       # e.g. "orfs.emapper.annotations" or "PROKKA_xxx.tsv"
+annotation_fmt  <- "auto"                     # "auto", "eggnog", "prokka" or "standard"
+```
+
+Then run it from the repository folder:
+
+```bash
+Rscript stress_biocontrol_pipeline.R
+```
+
+With `annotation_file <- NULL`, only the ORF step runs. Annotate the ORFs, set `annotation_file` to the annotation table and run it again to classify.
+
+| Output | Contents |
 |---|---|
 | `candidate_orfs.csv` | `orf_id, contig, start, end, strand, aa_length, protein_seq` |
-| `candidate_orfs.faa` | Protein FASTA of all ORFs, for command-line tools |
-| `interpro_batches/batch_NNN.faa` | The same proteins split into files of 100 sequences, for upload to the InterPro website |
+| `candidate_orfs.faa` | Protein FASTA of all ORFs |
+| `interpro_batches/batch_NNN.faa` | The same proteins, 100 per file, for the InterPro website |
+| `stress_and_biocontrol_candidates.csv` | Classified candidate genes (when `annotation_file` is set) |
+| `plots/*.png`, `plots/*.pdf` | ORF length distribution, functional groups, top matched terms |
 
-Protein sequences contain only standard amino-acid letters; ambiguous residues become `X`. ORF IDs use only letters, digits, `.`, `_` and `-`.
+You can also call the functions in `pipeline_functions.R` from your own R code:
 
-The minimum ORF length is set by `min_aa = 60` in `extract_orfs()`.
+```r
+source("pipeline_functions.R")
+orfs  <- find_all_orfs(read_genome("my_genome.fasta"), min_aa = 60)
+annot <- read_annotation_table("my.emapper.annotations")   # format detected automatically
+cands <- classify_annotations(annot)
+plot_top_terms(cands, top_n = 10)                           # saved to plots/
+```
 
-### 2. Annotate
+---
 
-Annotate `candidate_orfs.faa` with a functional annotation tool, for example:
+## Annotating the ORFs
+
+eggNOG-mapper:
 
 ```bash
 download_eggnog_data.py            # one-time database download (large)
 emapper.py -i candidate_orfs.faa -o orfs --itype proteins
 ```
 
-For InterPro, the [website search](https://www.ebi.ac.uk/interpro/search/sequence/) accepts at most 100 sequences per search, so upload the files in `interpro_batches/` one at a time. A whole genome gives hundreds of batches. For that many, run [InterProScan](https://interproscan-docs.readthedocs.io/) locally on `candidate_orfs.faa` instead:
+InterPro: the [website search](https://www.ebi.ac.uk/interpro/search/sequence/) accepts at most 100 sequences per search, so upload the batch files one at a time. A whole genome gives hundreds of batches; for that many, run [InterProScan](https://interproscan-docs.readthedocs.io/) locally instead:
 
 ```bash
 interproscan.sh -i candidate_orfs.faa -f tsv -goterms -cpu 8
 ```
 
-Change the batch size with `write_fasta_batches(orf_proteins, batch_size = 50)`.
+Alternatively, annotate the whole genome directly with Prokka or Bakta. That is recommended; see [Limitations](#limitations).
 
-Alternatively, annotate the whole genome directly with Bakta or Prokka. That is recommended; see [Limitations](#limitations).
+### Annotation tables the tool reads
 
-### 3. Classify
+| Tool | File | Detected automatically |
+|---|---|---|
+| eggNOG-mapper 2.1.x | `*.emapper.annotations` | yes |
+| eggNOG-mapper 3.0 (beta) | `*.emapper.annotations` | yes; this version has no description column, so matching uses gene names, GO terms and KEGG pathways only |
+| Prokka | `*.tsv` | yes |
+| Any other tool | tab- or comma-separated table | choose "Own table"; rename the columns to `gene_id`, `gene`, `product`, `go_terms`, `kegg_pathway` first (only `gene_id` is required) |
 
-Load the annotation table, rename its columns to the names the script expects, and classify:
-
-```r
-# Sourcing the whole script also re-runs the ORF step (it needs the FASTA).
-# To skip that, copy sections 3–4 into your session instead.
-source("stress_biocontrol_pipeline_fixed.R")
-
-# eggNOG-mapper (.emapper.annotations)
-# any_of() skips columns a version lacks: 3.0 (beta) output has no Description column.
-annotations <- read_tsv("orfs.emapper.annotations", comment = "##") %>%
-  rename(any_of(c(gene_id = "#query", gene = "Preferred_name", product = "Description",
-                  go_terms = "GOs", kegg_pathway = "KEGG_Pathway")))
-
-# Prokka (.tsv)
-# annotations <- read_tsv("PROKKA_xxx.tsv") %>% rename(gene_id = locus_tag)
-
-candidate_genes <- classify_annotations(annotations)
-write_csv(candidate_genes, "stress_and_biocontrol_candidates.csv")
-
-candidate_genes %>% count(functional_group, sort = TRUE)
-```
-
-Expected columns are `gene_id`, `gene`, `product`, `go_terms` and `kegg_pathway`. Any of the last four that are missing are filled with empty values.
-
-The renaming above was tested on output from eggNOG-mapper 2.1.13, the 3.0.0 beta test files, and Prokka 1.14.6. With 3.0 output there is no description text, so matching relies on gene names, GO terms and KEGG pathways only. For other tools (e.g. Bakta), rename their columns to the names above in the same way.
-
----
-
-### 4. Plot
-
-Section 6 of the script draws three figures with ggplot2 (`install.packages("ggplot2")`). Each is saved as PNG (300 dpi) and PDF in `plots/`:
-
-```r
-plot_orf_lengths(orf_records)                 # ORF length histogram, one panel per strand
-plot_functional_groups(candidate_genes)       # number of genes in each functional group
-plot_top_terms(candidate_genes, top_n = 10)   # most frequent matched terms per category
-```
-
-| File | Shows |
-|---|---|
-| `plots/orf_length_distribution.png/.pdf` | ORF lengths on each strand |
-| `plots/functional_groups.png/.pdf` | Candidate genes per functional group |
-| `plots/top_matched_terms.png/.pdf` | Top matched keywords or gene symbols for abiotic stress, biotic stress and biocontrol |
-
-Each function also returns the ggplot object, so you can change it further (e.g. `p + labs(title = "My strain")`) and save it again with `ggsave()`.
+Tested with eggNOG-mapper 2.1.13, the eggNOG-mapper 3.0.0 beta test files, and Prokka 1.14.6.
 
 ---
 
 ## Customising the patterns
 
-Patterns are defined in section 3 of the script. There are two kinds:
+Patterns are defined in section 3 of `pipeline_functions.R`, in `term_lists`. Each category has two lists:
 
 - **Keywords** (e.g. `"siderophore"`, `"glucanase"`) can match anywhere in a word, so `glucanase` also matches *endoglucanase*.
 - **Gene symbols** (e.g. `"mer[A-Z]"`, `"pro[ABC]"`) must match a whole word, so `mer[A-Z]` matches *merA* but not *polymerase*.
 
-Add a term to the keyword list or the symbol list of the relevant category. Matching ignores upper and lower case.
+Add a term to the relevant list. Matching ignores upper and lower case. Changes apply to both the app and the script.
 
 ---
 
 ## Performance
 
-The ORF step took about 6 s on a 6.6 Mb bacterial genome (Prokka's test genome, 22,705 ORFs ≥ 60 aa) on a single core.
+The ORF step took about 6 s on a 6.6 Mb bacterial genome (Prokka's test genome, 22,705 ORFs ≥ 60 aa) on a single core. The app accepts uploads up to 500 MB.
 
 ---
 
 ## Limitations
 
-- **This is not a gene caller.** Only ATG start codons are used. Bacteria also start genes with GTG and TTG, so some genes are missed or cut short. For real gene prediction, use [Prodigal/Pyrodigal](https://github.com/hyattpd/Prodigal) or [Bakta](https://github.com/oschwengers/bakta), then feed their annotations into step 3.
+- **This is not a gene caller.** Only ATG start codons are used. Bacteria also start genes with GTG and TTG, so some genes are missed or cut short. For real gene prediction, use [Prodigal/Pyrodigal](https://github.com/hyattpd/Prodigal) or [Bakta](https://github.com/oschwengers/bakta), then classify their annotations.
 - **Contigs are treated as linear.** ORFs that run past a contig end, or wrap around a circular chromosome, are not reported.
 - **Matching by keyword gives candidates only.** A match means the annotation text mentions a function, not that the gene has it. Confirm hits with domain searches (Pfam/InterPro), [antiSMASH](https://antismash.secondarymetabolites.org/) for biosynthetic gene clusters, or lab experiments.
 - **Classification depends on the annotation.** Genes annotated only as "hypothetical protein" will not be classified.
@@ -163,14 +209,16 @@ The ORF step took about 6 s on a 6.6 Mb bacterial genome (Prokka's test genome, 
 
 ```
 .
-├── stress_biocontrol_pipeline_fixed.R   # main script (ORFs, classification, plots)
+├── app.R                          # point-and-click app (Shiny)
+├── stress_biocontrol_pipeline.R   # command-line script
+├── pipeline_functions.R           # shared functions: ORFs, classification, plots
 └── README.md
 ```
 
 ## License
 
 MIT License
-
+BIOCONTROL-GENE-SCREENER
 Copyright (c) 2026 Omur Baysal Ph.D.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
