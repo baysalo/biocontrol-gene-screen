@@ -129,30 +129,31 @@ write_fasta_batches(orf_proteins)
 sym <- function(x) paste0("\\b", x, "\\b")
 build <- function(keywords, symbols) paste(c(keywords, sym(symbols)), collapse = "|")
 
-patterns <- list(
-  abiotic_stress = build(
-    c("cold shock", "heat shock", "osmotic", "trehalose", "glycine betaine",
-      "oxidative stress", "superoxide dismutase", "catalase", "peroxidase",
-      "heavy metal", "arsenic", "cadmium", "desiccation", "universal stress"),
-    c("csp[A-Z0-9]*", "hsp[0-9]+", "groEL", "groES", "dnaK", "dnaJ", "otsA", "otsB",
-      "pro[ABC]", "sod[ABC]", "kat[AEG]", "mer[A-Z]", "usp[A-Z]*")
+term_lists <- list(
+  abiotic_stress = list(
+    keywords = c("cold shock", "heat shock", "osmotic", "trehalose", "glycine betaine",
+                 "oxidative stress", "superoxide dismutase", "catalase", "peroxidase",
+                 "heavy metal", "arsenic", "cadmium", "desiccation", "universal stress"),
+    symbols  = c("csp[A-Z0-9]*", "hsp[0-9]+", "groEL", "groES", "dnaK", "dnaJ", "otsA", "otsB",
+                 "pro[ABC]", "sod[ABC]", "kat[AEG]", "mer[A-Z]", "usp[A-Z]*")
   ),
-  biotic_stress = build(
-    c("efflux", "multidrug", "antibiotic resistance", "beta-lactamase",
-      "toxin", "phage", "crispr", "restriction-modification",
-      "defense", "stress response", "stringent"),
-    c("acr[AB]", "mex[AB]", "cas[0-9]+", "relA", "spoT", "rpoS")
+  biotic_stress = list(
+    keywords = c("efflux", "multidrug", "antibiotic resistance", "beta-lactamase",
+                 "toxin", "phage", "crispr", "restriction-modification",
+                 "defense", "stress response", "stringent"),
+    symbols  = c("acr[AB]", "mex[AB]", "cas[0-9]+", "relA", "spoT", "rpoS")
   ),
-  biocontrol_potential = build(
-    c("siderophore", "pyoverdine", "pyochelin", "enterobactin", "bacillibactin",
-      "chitinase", "glucanase", "protease", "cellulase", "lipase",
-      "surfactin", "iturin", "fengycin", "lipopeptide", "non-ribosomal", "polyketide",
-      "pyrrolnitrin", "pyoluteorin", "phenazine", "2,4-diacetylphloroglucinol",
-      "acc deaminase", "indole-3-acetic", "auxin", "acetoin", "2,3-butanediol",
-      "hydrogen cyanide", "bacteriocin", "lantibiotic"),
-    c("nrps", "pks", "dapg", "acdS", "hcn[ABC]")
+  biocontrol_potential = list(
+    keywords = c("siderophore", "pyoverdine", "pyochelin", "enterobactin", "bacillibactin",
+                 "chitinase", "glucanase", "protease", "cellulase", "lipase",
+                 "surfactin", "iturin", "fengycin", "lipopeptide", "non-ribosomal", "polyketide",
+                 "pyrrolnitrin", "pyoluteorin", "phenazine", "2,4-diacetylphloroglucinol",
+                 "acc deaminase", "indole-3-acetic", "auxin", "acetoin", "2,3-butanediol",
+                 "hydrogen cyanide", "bacteriocin", "lantibiotic"),
+    symbols  = c("nrps", "pks", "dapg", "acdS", "hcn[ABC]")
   )
 )
+patterns <- lapply(term_lists, function(x) build(x$keywords, x$symbols))
 # Note: "proline" was dropped (it matched KEGG "Arginine and proline metabolism");
 # "oxidative" became "oxidative stress" (it matched "oxidative phosphorylation").
 
@@ -200,3 +201,121 @@ classify_annotations <- function(annot_df) {
 
 # --- 5. SUMMARY COUNTS ---
 # candidate_genes %>% count(functional_group, sort = TRUE)
+
+# --- 6. PLOTS (ggplot2) ---
+# install.packages("ggplot2")
+# Each function returns a ggplot object and saves it as PNG (300 dpi) and PDF
+# in out_dir. Call them after sections 2 and 4.
+library(ggplot2)
+
+plot_colors <- c(blue = "#257de0", orange = "#f47230", aqua = "#00b894")
+category_colors <- c("Abiotic stress" = plot_colors[["blue"]],
+                     "Biotic stress"  = plot_colors[["orange"]],
+                     "Biocontrol"     = plot_colors[["aqua"]])
+
+theme_screen <- function() {
+  theme_minimal(base_size = 11) +
+    theme(panel.grid.minor = element_blank(),
+          panel.grid.major = element_line(colour = "grey90", linewidth = 0.3),
+          strip.text = element_text(face = "bold", hjust = 0),
+          plot.title = element_text(face = "bold"),
+          plot.title.position = "plot",
+          plot.caption = element_text(colour = "grey40", hjust = 0))
+}
+
+save_plot <- function(p, name, out_dir, width, height) {
+  dir.create(out_dir, showWarnings = FALSE)
+  ggsave(file.path(out_dir, paste0(name, ".png")), p, width = width, height = height, dpi = 300, bg = "white")
+  ggsave(file.path(out_dir, paste0(name, ".pdf")), p, width = width, height = height)
+  invisible(p)
+}
+
+# 6a. ORF length distribution, one panel per strand
+plot_orf_lengths <- function(orfs, out_dir = "plots") {
+  orfs <- orfs %>% mutate(strand = factor(strand, levels = c("+", "-"),
+                                          labels = c("Forward strand (+)", "Reverse strand (-)")))
+  p <- ggplot(orfs, aes(x = aa_length)) +
+    geom_histogram(binwidth = 20, boundary = 0, fill = plot_colors[["blue"]],
+                   colour = "white", linewidth = 0.2) +
+    facet_wrap(~strand, ncol = 1) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+    coord_cartesian(xlim = c(0, quantile(orfs$aa_length, 0.995))) +
+    labs(title = "ORF length distribution",
+         subtitle = sprintf("%s ORFs (ATG to stop, >= %d aa); median %d aa",
+                            format(nrow(orfs), big.mark = ","), min(orfs$aa_length),
+                            as.integer(median(orfs$aa_length))),
+         x = "ORF length (amino acids)", y = "Number of ORFs",
+         caption = "Longest 0.5% of ORFs not shown.") +
+    theme_screen()
+  save_plot(p, "orf_length_distribution", out_dir, width = 7, height = 5)
+}
+
+# 6b. Number of genes in each functional group
+plot_functional_groups <- function(candidates, out_dir = "plots") {
+  counts <- candidates %>% count(functional_group) %>%
+    mutate(functional_group = reorder(functional_group, n))
+  p <- ggplot(counts, aes(x = n, y = functional_group)) +
+    geom_col(fill = plot_colors[["blue"]], width = 0.7) +
+    geom_text(aes(label = n), hjust = -0.3, size = 3.5, colour = "grey20") +
+    scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+    labs(title = "Candidate genes by functional group",
+         subtitle = sprintf("%d genes matched at least one category", nrow(candidates)),
+         x = "Number of genes", y = NULL) +
+    theme_screen() +
+    theme(panel.grid.major.y = element_blank())
+  save_plot(p, "functional_groups", out_dir, width = 7, height = 4)
+}
+
+# 6c. Most frequent matched terms in each category (a gene can count in more than one)
+# Gene symbols in standard notation (cspA, dnaK, rpoS); acronyms in capitals
+# (NRPS, PKS, DAPG); hsp/cas numbers capitalised (Hsp70, Cas9); keywords in lower case.
+format_term <- function(term, symbols) {
+  if (length(term) == 0) return(character(0))
+  t <- tolower(term)
+  is_symbol <- Reduce(`|`, lapply(symbols, function(s)
+    str_detect(t, regex(paste0("^", s, "$"), ignore_case = TRUE))), FALSE)
+  acronym <- t %in% c("nrps", "pks", "dapg")
+  numbered <- str_detect(t, "^(hsp|cas)[0-9]+$")
+  out <- t
+  gene <- is_symbol & !acronym & !numbered
+  out[gene] <- paste0(substr(t[gene], 1, 3), toupper(substring(t[gene], 4)))
+  out[acronym] <- toupper(t[acronym])
+  out[numbered] <- paste0(toupper(substr(t[numbered], 1, 1)), substring(t[numbered], 2))
+  out
+}
+plot_top_terms <- function(candidates, top_n = 10, out_dir = "plots") {
+  cats <- list("Abiotic stress" = "abiotic_stress",
+               "Biotic stress"  = "biotic_stress",
+               "Biocontrol"     = "biocontrol_potential")
+  terms <- bind_rows(lapply(names(cats), function(cat) {
+    key  <- cats[[cat]]
+    hits <- str_extract_all(candidates$combined_text, regex(patterns[[key]], ignore_case = TRUE))
+    # count each term once per gene, with gene symbols written the usual way
+    tibble(category = cat,
+           term = unlist(lapply(hits, function(h)
+             unique(format_term(h, term_lists[[key]]$symbols)))))
+  }))
+  if (nrow(terms) == 0) stop("No matched terms to plot.")
+  top <- terms %>% count(category, term) %>%
+    group_by(category) %>% slice_max(n, n = top_n, with_ties = FALSE) %>% ungroup() %>%
+    mutate(category = factor(category, levels = names(cats)),
+           term_in_cat = reorder(paste(term, category, sep = "___"), n))
+  p <- ggplot(top, aes(x = n, y = term_in_cat, fill = category)) +
+    geom_col(width = 0.7, show.legend = FALSE) +
+    geom_text(aes(label = n), hjust = -0.3, size = 3.2, colour = "grey20") +
+    facet_wrap(~category, scales = "free_y", ncol = 1) +
+    scale_y_discrete(labels = function(x) sub("___.*$", "", x)) +
+    scale_x_continuous(expand = expansion(mult = c(0, 0.15))) +
+    scale_fill_manual(values = category_colors) +
+    labs(title = sprintf("Top %d matched terms per category", top_n),
+         x = "Number of genes", y = NULL,
+         caption = "A gene that matches several categories is counted in each.") +
+    theme_screen() +
+    theme(panel.grid.major.y = element_blank())
+  save_plot(p, "top_matched_terms", out_dir, width = 7, height = 2 + 0.28 * nrow(top))
+}
+
+# Example usage:
+# plot_orf_lengths(orf_records)                 # after section 2
+# plot_functional_groups(candidate_genes)       # after section 4
+# plot_top_terms(candidate_genes, top_n = 10)
